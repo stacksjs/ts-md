@@ -134,7 +134,8 @@ function parseBlocks(state: ParserState): void {
     }
 
     // Lists
-    if (isListMarker(char) && isStartOfLine(state)) {
+    const listMarker = char === CODE_SPACE ? state.src.charCodeAt(blockMarkerStart(state.src, state.pos)) : char
+    if (isListMarker(listMarker) && isStartOfLine(state)) {
       if (parseList(state))
         continue
     }
@@ -334,15 +335,22 @@ function parseBlockquote(state: ParserState): boolean {
   return true
 }
 
+function blockMarkerStart(source: string, start: number): number {
+  let marker = start
+  while (marker < start + 3 && source.charCodeAt(marker) === CODE_SPACE) marker++
+  return marker
+}
+
 function parseList(state: ParserState): boolean {
-  const firstChar = state.src.charCodeAt(state.pos)
+  const markerStart = blockMarkerStart(state.src, state.pos)
+  const firstChar = state.src.charCodeAt(markerStart)
   const isOrdered = firstChar >= 48 && firstChar <= 57
-  let itemStart = listItemStart(state.src, state.pos, isOrdered)
+  let itemStart = listItemStart(state.src, markerStart, isOrdered)
   if (itemStart === -1) return false
 
   const list = pushToken(state, isOrdered ? 'ordered_list_open' : 'bullet_list_open', isOrdered ? 'ol' : 'ul', 1)
   if (isOrdered) {
-    const start = Number(state.src.slice(state.pos, itemStart - 2))
+    const start = Number(state.src.slice(markerStart, itemStart - 2))
     if (start !== 1) list.markup = String(start)
   }
 
@@ -386,7 +394,7 @@ function parseList(state: ParserState): boolean {
 
     state.pos = itemEnd + 1
 
-    itemStart = listItemStart(state.src, state.pos, isOrdered)
+    itemStart = listItemStart(state.src, blockMarkerStart(state.src, state.pos), isOrdered)
   }
 
   pushToken(state, isOrdered ? 'ordered_list_close' : 'bullet_list_close', isOrdered ? 'ol' : 'ul', -1)

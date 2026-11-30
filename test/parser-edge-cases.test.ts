@@ -237,6 +237,13 @@ describe('markdown parser - edge cases', () => {
     )
   })
 
+  it('renders lists with the leading indentation emitted by rich-text editors', () => {
+    expect(parse(' - [Guide](/docs)\n - `code`')).toBe(
+      '<ul>\n<li><a href="/docs">Guide</a></li>\n<li><code>code</code></li>\n</ul>\n',
+    )
+    expect(parse('   2. first\n   3. second')).toBe('<ol start="2">\n<li>first</li>\n<li>second</li>\n</ol>\n')
+  })
+
   it('keeps wrapped lines and nested lists under their original numbered item', () => {
     expect(parse('5. first\n   wrapped\n   - nested\n6. second')).toBe(
       '<ol start="5">\n<li>first\nwrapped<ul>\n<li>nested</li>\n</ul>\n</li>\n<li>second</li>\n</ol>\n',
