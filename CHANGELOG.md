@@ -1,3 +1,26 @@
+[Compare changes](https://github.com/stacksjs/ts-md/compare/v0.1.2...HEAD)
+
+## 🐛 Bug Fixes
+
+- **markdown**: restore indented editor lists ([24f7139](https://github.com/stacksjs/ts-md/commit/24f7139)) _(by Chris)_ ([stacksjs/postline#289](https://github.com/stacksjs/postline/issues/289))
+- **markdown**: preserve formatting in browser editors ([39dbd35](https://github.com/stacksjs/ts-md/commit/39dbd35)) _(by Chris)_ ([stacksjs/postline#289](https://github.com/stacksjs/postline/issues/289))
+- **markdown**: bound inline delimiter scanning ([cd1cc17](https://github.com/stacksjs/ts-md/commit/cd1cc17)) _(by Chris)_
+- **markdown**: preserve escaped text and ship the npm CLI ([a1d8a1d](https://github.com/stacksjs/ts-md/commit/a1d8a1d)) _(by Chris)_
+- **docs**: use the config keys bunpress actually has ([1b1d4f7](https://github.com/stacksjs/ts-md/commit/1b1d4f7)) _(by Chris)_
+
+## 💚 Continuous Integration
+
+- name the Pantry publish token PANTRY_TOKEN ([b4c079a](https://github.com/stacksjs/ts-md/commit/b4c079a)) _(by Chris)_
+
+## 🔧 Chores
+
+- run bun-git-hooks and @stacksjs/logsmith, not the unrelated npm 'git-hooks' and 'logsmith' ([6e1de16](https://github.com/stacksjs/ts-md/commit/6e1de16)) _(by Chris)_
+- release through @stacksjs/bumpx, not the unrelated npm 'bumpx' ([efee6e0](https://github.com/stacksjs/ts-md/commit/efee6e0)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-md/compare/v0.1.1...v0.1.2)
 
 ## 🐛 Bug Fixes
