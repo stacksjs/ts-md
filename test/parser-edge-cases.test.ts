@@ -218,12 +218,29 @@ describe('markdown parser - edge cases', () => {
     expect(html).toBeTruthy()
   })
 
-  it('should handle HTML entities correctly', () => {
-    const md = 'Use &lt; and &gt; symbols'
-    const html = parse(md)
+  it('preserves character references in prose and displays their source in code and escapes', () => {
+    const md = 'Use &lt; &gt; &#39; &#x3E; and & as text, then \\&amp; or `&lt;` literally.'
+    expect(parse(md)).toBe('<p>Use &lt; &gt; &#39; &#x3E; and &amp; as text, then &amp;amp; or <code>&amp;lt;</code> literally.</p>\n')
+  })
 
-    // Should escape properly
-    expect(html).toContain('&amp;')
+  it('keeps lines in tilde and backtick code fences until a matching closing fence', () => {
+    expect(parse('Intro\n~~~~ts extra\r\na & b\n~~~\n~~~~~  \nDone')).toBe(
+      '<p>Intro</p>\n<pre><code class="language-ts">a &amp; b\n~~~</code></pre>\n<p>Done</p>\n',
+    )
+    expect(parse('````\n```\n````')).toBe('<pre><code>```</code></pre>\n')
+    expect(parse('~~~\nraw &lt;\n')).toBe('<pre><code>raw &amp;lt;</code></pre>\n')
+  })
+
+  it('preserves parentheses and literal ampersands in link destinations', () => {
+    expect(parse('[Guide](https://example.test/Some_(page)?a=1&b=2)')).toBe(
+      '<p><a href="https://example.test/Some_(page)?a=1&amp;b=2">Guide</a></p>\n',
+    )
+  })
+
+  it('keeps wrapped lines and nested lists under their original numbered item', () => {
+    expect(parse('5. first\n   wrapped\n   - nested\n6. second')).toBe(
+      '<ol start="5">\n<li>first\nwrapped<ul>\n<li>nested</li>\n</ul>\n</li>\n<li>second</li>\n</ol>\n',
+    )
   })
 
   it('should handle very long paragraphs', () => {

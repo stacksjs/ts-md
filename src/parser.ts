@@ -116,7 +116,7 @@ function parseBlocks(state: ParserState): void {
     }
 
     // Code blocks
-    if (char === CODE_BACKTICK && lookAhead(state, '```')) {
+    if ((char === CODE_BACKTICK || char === CODE_TILDE) && isStartOfLine(state)) {
       if (parseCodeBlock(state))
         continue
     }
@@ -161,10 +161,6 @@ function parseBlocks(state: ParserState): void {
 
 function isStartOfLine(state: ParserState): boolean {
   return state.pos === 0 || state.src.charCodeAt(state.pos - 1) === CODE_NEWLINE
-}
-
-function lookAhead(state: ParserState, str: string): boolean {
-  return state.src.slice(state.pos, state.pos + str.length) === str
 }
 
 function isListMarker(char: number): boolean {
@@ -254,43 +250,34 @@ function slugify(text: string): string {
 }
 
 function parseCodeBlock(state: ParserState): boolean {
-  const start = state.pos
-  state.pos += 3 // skip ```
+  const opener = fenceOpener(state.src, state.pos)
+  if (!opener) return false
 
-  // Get language
-  const langStart = state.pos
-  while (state.pos < state.posMax && state.src.charCodeAt(state.pos) !== CODE_NEWLINE) {
-    state.pos++
+  const [openingLine, fence, info] = opener
+  const codeStart = Math.min(state.pos + openingLine.length + 1, state.posMax)
+  let closing = codeStart
+  while (closing < state.posMax) {
+    const end = lineEnd(state.src, closing)
+    const line = state.src.slice(closing, end).trimEnd()
+    if (line.startsWith(fence) && !line.split(fence[0]).some(Boolean)) break
+    closing = end + 1
   }
-  const lang = state.src.slice(langStart, state.pos).trim()
-  state.pos++ // skip newline
-
-  // Find closing ```
-  const codeStart = state.pos
-
-  // Check if closing ``` is immediately at current position (empty code block)
-  if (state.src.slice(state.pos, state.pos + 3) === '```') {
-    const token = pushToken(state, 'fence', 'code', 0)
-    token.content = ''
-    token.markup = lang
-    state.pos += 3
-    return true
-  }
-
-  const closing = state.src.indexOf('\n```', state.pos)
-  if (closing === -1) {
-    state.pos = start
-    return false
-  }
-
-  const code = state.src.slice(codeStart, closing)
 
   const token = pushToken(state, 'fence', 'code', 0)
-  token.content = code
-  token.markup = lang
-
-  state.pos = closing + 4
+  token.content = state.src.slice(codeStart, state.src[closing - 1] === '\n' && closing > codeStart ? closing - 1 : closing)
+  token.markup = info.trim().split(/\s+/, 1)[0]
+  state.pos = lineEnd(state.src, closing) + 1
   return true
+}
+
+function fenceOpener(source: string, start: number): RegExpExecArray | null {
+  const opener = /^(`{3,}|~{3,})([^\n]*)/.exec(source.slice(start, lineEnd(source, start)))
+  return opener && opener[1][0] === '`' && opener[2].includes('`') ? null : opener
+}
+
+function lineEnd(source: string, start: number): number {
+  const end = source.indexOf('\n', start)
+  return end === -1 ? source.length : end
 }
 
 function parseHR(state: ParserState): boolean {
@@ -353,33 +340,49 @@ function parseList(state: ParserState): boolean {
   let itemStart = listItemStart(state.src, state.pos, isOrdered)
   if (itemStart === -1) return false
 
-  pushToken(state, isOrdered ? 'ordered_list_open' : 'bullet_list_open', isOrdered ? 'ol' : 'ul', 1)
+  const list = pushToken(state, isOrdered ? 'ordered_list_open' : 'bullet_list_open', isOrdered ? 'ol' : 'ul', 1)
+  if (isOrdered) {
+    const start = Number(state.src.slice(state.pos, itemStart - 2))
+    if (start !== 1) list.markup = String(start)
+  }
 
   while (itemStart !== -1) {
-    let itemEnd = itemStart
-    while (itemEnd < state.posMax && state.src.charCodeAt(itemEnd) !== CODE_NEWLINE) {
-      itemEnd++
+    const indent = itemStart - state.pos
+    const padding = ' '.repeat(indent)
+    const firstLineEnd = lineEnd(state.src, itemStart)
+    let itemEnd = firstLineEnd
+    let content = state.src.slice(itemStart, firstLineEnd)
+    let nestedStart = -1
+
+    while (itemEnd < state.posMax) {
+      const lineStart = itemEnd + 1
+      const end = lineEnd(state.src, lineStart)
+      const line = state.src.slice(lineStart, end)
+      if (line.length <= indent || !line.startsWith(padding)) break
+
+      const bareLine = line.slice(indent)
+      if (nestedStart === -1 && (listItemStart(bareLine, 0, false) !== -1 || listItemStart(bareLine, 0, true) !== -1))
+        nestedStart = lineStart
+      if (nestedStart === -1)
+        content += `\n${bareLine}`
+      itemEnd = end
     }
 
-    let content = state.src.slice(itemStart, itemEnd).trim()
+    content = content.trim()
 
-    // Check for task list item
-    const taskMatch = content.match(/^\[([ x])\]\s+(.+)/i)
+    const token = pushToken(state, 'list_item_open', 'li', 1)
+    const taskMatch = content.match(/^\[([ x])\]\s+([\s\S]+)/i)
     if (taskMatch) {
-      const checked = taskMatch[1].toLowerCase() === 'x'
+      token.markup = taskMatch[1].toLowerCase() === 'x' ? 'checked' : 'unchecked'
       content = taskMatch[2]
-
-      const token = pushToken(state, 'list_item_open', 'li', 1)
-      token.markup = checked ? 'checked' : 'unchecked'
-
-      parseInline(state, content)
-      pushToken(state, 'list_item_close', 'li', -1)
     }
-    else {
-      pushToken(state, 'list_item_open', 'li', 1)
-      parseInline(state, content)
-      pushToken(state, 'list_item_close', 'li', -1)
+
+    parseInline(state, content)
+    if (nestedStart !== -1) {
+      const source = state.src.slice(nestedStart, itemEnd).split('\n').map(line => line.slice(indent)).join('\n')
+      parseBlocks({ ...state, src: source, pos: 0, posMax: source.length })
     }
+    pushToken(state, 'list_item_close', 'li', -1)
 
     state.pos = itemEnd + 1
 
@@ -395,7 +398,7 @@ function listItemStart(source: string, start: number, ordered: boolean): number 
   if (ordered) {
     markerEnd = start
     while (source.charCodeAt(markerEnd) >= 48 && source.charCodeAt(markerEnd) <= 57) markerEnd++
-    if (markerEnd === start || source.charCodeAt(markerEnd) !== 46) return -1
+    if (markerEnd === start || markerEnd - start > 9 || source.charCodeAt(markerEnd) !== 46) return -1
     markerEnd++
   }
   else {
@@ -571,7 +574,8 @@ function parseParagraph(state: ParserState): boolean {
   // Find end of paragraph (double newline or EOF)
   while (end < state.posMax) {
     if (state.src.charCodeAt(end) === CODE_NEWLINE) {
-      if (end + 1 < state.posMax && state.src.charCodeAt(end + 1) === CODE_NEWLINE) {
+      const next = state.src.charCodeAt(end + 1)
+      if (next === CODE_NEWLINE || (next === CODE_BACKTICK || next === CODE_TILDE) && fenceOpener(state.src, end + 1)) {
         break
       }
     }
@@ -615,6 +619,16 @@ function parseInline(state: ParserState, content: string): void {
       if (isAsciiPunctuation(escaped)) {
         state.pending += state.src[state.pos + 1]
         state.pos += 2
+        continue
+      }
+    }
+
+    if (char === CHAR_AMP) {
+      const reference = /^(?:&[a-z][a-z0-9]{1,31};|&#[0-9]{1,7};|&#x[0-9a-f]{1,6};)/i.exec(state.src.slice(state.pos, state.pos + 34))
+      if (reference) {
+        const token = pushToken(state, 'character_reference', '', 0)
+        token.content = reference[0]
+        state.pos += reference[0].length
         continue
       }
     }
@@ -844,6 +858,23 @@ function scanCode(state: ParserState): void {
   state.pos = closeIdx + length
 }
 
+function closingLinkDestination(source: string, start: number): number {
+  let depth = 0
+  for (let i = start; i < source.length; i++) {
+    if (source.charCodeAt(i) === CODE_BACKSLASH && isAsciiPunctuation(source.charCodeAt(i + 1))) {
+      i++
+      continue
+    }
+    if (source[i] === '\n') return -1
+    if (source[i] === '(') depth++
+    if (source[i] === ')') {
+      if (depth === 0) return i
+      depth--
+    }
+  }
+  return -1
+}
+
 function scanLink(state: ParserState): boolean {
   const start = state.pos
   state.pos++ // skip [
@@ -861,7 +892,7 @@ function scanLink(state: ParserState): boolean {
   }
 
   const urlStart = textEnd + 2
-  const urlEnd = state.src.indexOf(')', urlStart)
+  const urlEnd = closingLinkDestination(state.src, urlStart)
   if (urlEnd === -1) {
     state.pos = start
     return false
@@ -912,7 +943,7 @@ function scanImage(state: ParserState): boolean {
   }
 
   const urlStart = altEnd + 2
-  const urlEnd = state.src.indexOf(')', urlStart)
+  const urlEnd = closingLinkDestination(state.src, urlStart)
   if (urlEnd === -1) {
     state.pos = start
     return false
@@ -996,7 +1027,7 @@ function renderTokens(tokens: FlatToken[], options: MarkdownOptions): string {
         }
 
         if (lang) {
-          html += `<pre><code class="language-${lang}">${code}</code></pre>\n`
+          html += `<pre><code class="language-${escapeHtml(lang)}">${code}</code></pre>\n`
         }
         else {
           html += `<pre><code>${code}</code></pre>\n`
@@ -1022,7 +1053,7 @@ function renderTokens(tokens: FlatToken[], options: MarkdownOptions): string {
         html += '</ul>\n'
         break
       case 'ordered_list_open':
-        html += '<ol>\n'
+        html += token.markup ? `<ol start="${token.markup}">\n` : '<ol>\n'
         break
       case 'ordered_list_close':
         html += '</ol>\n'
@@ -1127,6 +1158,9 @@ function renderTokens(tokens: FlatToken[], options: MarkdownOptions): string {
         }
         break
       }
+      case 'character_reference':
+        html += token.content || ''
+        break
       case 'text':
         html += escapeHtml(token.content || '')
         break
