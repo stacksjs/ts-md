@@ -1,3 +1,13 @@
+[Compare changes](https://github.com/stacksjs/ts-md/compare/v0.1.4...v0.1.5)
+
+## 💚 Continuous Integration
+
+- **release**: enable OIDC trusted publishing with current Pantry action ([a014e6d](https://github.com/stacksjs/ts-md/commit/a014e6d)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/ts-md/compare/v0.1.3...v0.1.4)
 
 ## Contributors
